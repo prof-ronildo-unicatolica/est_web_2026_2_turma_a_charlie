@@ -7,6 +7,7 @@ import pytest
 from app.models.hotel import Cidade, Hotel, Quarto
 from app.models.interacao import Reserva
 from app.models.servico_adicional import ServicoAdicional
+from app.models.tarifa_temporada import TarifaTemporada
 from app.models.usuario import Usuario
 
 
@@ -464,3 +465,73 @@ def test_criar_reserva_com_idades_invalidas(
 
     assert response.status_code == 422
     assert db_session.query(Reserva).count() == 0
+
+
+def test_criar_reserva_com_precificacao_completa(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    temporada = TarifaTemporada(
+        nome="Alta temporada",
+        data_inicio=checkin,
+        data_fim=checkout,
+        percentual=Decimal("20.00"),
+    )
+
+    servico = ServicoAdicional(
+        nome="Cafe da manha",
+        preco=Decimal("50.00"),
+    )
+
+    db_session.add_all([temporada, servico])
+    db_session.commit()
+    db_session.refresh(servico)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 1,
+            "idades_criancas": [8],
+            "early_checkin": True,
+            "late_checkout": True,
+            "nao_reembolsavel": True,
+            "servicos_adicionais_ids": [servico.id],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("671.40")
+
+    reserva = db_session.query(Reserva).one()
+
+    assert reserva.valor_total == Decimal("671.40")
+    assert reserva.early_checkin is True
+    assert reserva.late_checkout is True
+    assert reserva.nao_reembolsavel is True
+    assert reserva.idades_criancas == [8]
+
+    assert reserva.servicos_contratados == [
+        {
+            "id": servico.id,
+            "nome": "Cafe da manha",
+            "preco": "50.00",
+        }
+    ]
