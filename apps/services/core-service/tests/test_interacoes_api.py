@@ -2,6 +2,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
+import pytest
+
 from app.models.hotel import Cidade, Hotel, Quarto
 from app.models.interacao import Reserva
 from app.models.servico_adicional import ServicoAdicional
@@ -48,6 +50,7 @@ def test_criar_reserva_e_impedir_conflito(client, db_session, monkeypatch):
         "data_checkout": checkout.isoformat(),
         "adultos": 2,
         "criancas": 1,
+        "idades_criancas": [3],
     }
 
     primeira = client.post("/api/v1/reservas", json=payload, headers=headers)
@@ -361,6 +364,101 @@ def test_criar_reserva_com_servicos_duplicados(
                 servico.id,
             ],
         },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert db_session.query(Reserva).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("idade", "esperado"),
+    [
+        (0, "300.00"),
+        (5, "300.00"),
+        (6, "375.00"),
+        (12, "375.00"),
+    ],
+)
+def test_criar_reserva_com_idades_criancas(
+    client, db_session, monkeypatch, idade, esperado
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 1,
+            "idades_criancas": [idade],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal(esperado)
+
+    assert response.json()["idades_criancas"] == [idade]
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.idades_criancas == [idade]
+
+
+@pytest.mark.parametrize(
+    ("quantidade", "idades"),
+    [
+        (1, []),
+        (0, [8]),
+        (1, [-1]),
+        (1, [13]),
+        (1, [True]),
+        (1, ["8"]),
+        (1, [8.5]),
+        (1, None),
+    ],
+)
+def test_criar_reserva_com_idades_invalidas(
+    client, db_session, monkeypatch, quantidade, idades
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    payload = {
+        "quarto_id": str(quarto.id),
+        "data_checkin": checkin.isoformat(),
+        "data_checkout": checkout.isoformat(),
+        "adultos": 2,
+        "criancas": quantidade,
+    }
+
+    if idades is not None:
+        payload["idades_criancas"] = idades
+
+    response = client.post(
+        "/api/v1/reservas",
+        json=payload,
         headers={"Authorization": f"Bearer {token}"},
     )
 

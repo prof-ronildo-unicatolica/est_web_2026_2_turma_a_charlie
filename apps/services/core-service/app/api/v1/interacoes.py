@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,7 @@ class ReservaCreate(BaseModel):
     data_checkout: date
     adultos: int = Field(ge=1, le=20)
     criancas: int = Field(default=0, ge=0, le=20)
+    idades_criancas: list[StrictInt] = Field(default_factory=list)
     early_checkin: bool = False
     late_checkout: bool = False
     nao_reembolsavel: bool = False
@@ -47,6 +48,7 @@ class ReservaPublic(BaseModel):
     data_checkout: date
     adultos: int
     criancas: int
+    idades_criancas: list[int] = Field(default_factory=list)
     status: str
     valor_total: float
     servicos_contratados: list[ServicoContratadoPublic] = Field(
@@ -82,6 +84,21 @@ async def criar_reserva(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(get_current_user),
 ):
+    if len(payload.idades_criancas) != payload.criancas:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe a idade de cada crianca.",
+        )
+
+    if any(
+        not 0 <= idade <= 12
+        for idade in payload.idades_criancas
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="As idades das criancas devem estar entre 0 e 12 anos.",
+        )
+
     hoje = date.today()
     if payload.data_checkin < hoje:
         raise HTTPException(status_code=422, detail="O check-in não pode estar no passado.")
@@ -143,6 +160,7 @@ async def criar_reserva(
         preco_diaria=Decimal(str(quarto.preco_diaria)),
         quantidade_diarias=noites,
         percentual_temporada=percentual_temporada,
+        idades_criancas=payload.idades_criancas,
         early_checkin=payload.early_checkin,
         late_checkout=payload.late_checkout,
         precos_servicos=precos_servicos,
@@ -156,6 +174,7 @@ async def criar_reserva(
         data_checkout=payload.data_checkout,
         adultos=payload.adultos,
         criancas=payload.criancas,
+        idades_criancas=payload.idades_criancas,
         early_checkin=payload.early_checkin,
         late_checkout=payload.late_checkout,
         nao_reembolsavel=payload.nao_reembolsavel,
