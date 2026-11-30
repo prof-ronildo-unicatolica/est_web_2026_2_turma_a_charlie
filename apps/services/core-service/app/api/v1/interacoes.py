@@ -25,6 +25,7 @@ class ReservaCreate(BaseModel):
     data_checkout: date
     adultos: int = Field(ge=1, le=20)
     criancas: int = Field(default=0, ge=0, le=20)
+    early_checkin: bool = False
 
 
 class ReservaPublic(BaseModel):
@@ -103,6 +104,7 @@ async def criar_reserva(
         preco_diaria=Decimal(str(quarto.preco_diaria)),
         quantidade_diarias=noites,
         percentual_temporada=percentual_temporada,
+        early_checkin=payload.early_checkin,
     )
     reserva = Reserva(
         usuario_id=usuario.id,
@@ -112,6 +114,7 @@ async def criar_reserva(
         data_checkout=payload.data_checkout,
         adultos=payload.adultos,
         criancas=payload.criancas,
+        early_checkin=payload.early_checkin,
         status="pendente",
         valor_total=float(total),
     )

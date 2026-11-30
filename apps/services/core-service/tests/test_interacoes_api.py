@@ -103,3 +103,42 @@ def test_avaliacao_exige_hospedagem_concluida(client, db_session, monkeypatch):
     )
     assert response.status_code == 201
     assert response.json()["nota"] == 5
+
+def test_criar_reserva_com_early_checkin_aplica_taxa(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "early_checkin": True,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    # Duas diárias de R$ 150 = R$ 300
+    # Early check-in: adicional de 30% = R$ 90
+    # Total esperado = R$ 390
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("390.00")
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.early_checkin is True
