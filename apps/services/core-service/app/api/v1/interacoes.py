@@ -27,6 +27,7 @@ class ReservaCreate(BaseModel):
     criancas: int = Field(default=0, ge=0, le=20)
     early_checkin: bool = False
     late_checkout: bool = False
+    nao_reembolsavel: bool = False
 
 
 class ReservaPublic(BaseModel):
@@ -107,6 +108,7 @@ async def criar_reserva(
         percentual_temporada=percentual_temporada,
         early_checkin=payload.early_checkin,
         late_checkout=payload.late_checkout,
+        nao_reembolsavel=payload.nao_reembolsavel,
     )
     reserva = Reserva(
         usuario_id=usuario.id,
@@ -118,6 +120,7 @@ async def criar_reserva(
         criancas=payload.criancas,
         early_checkin=payload.early_checkin,
         late_checkout=payload.late_checkout,
+        nao_reembolsavel=payload.nao_reembolsavel,
         status="pendente",
         valor_total=float(total),
     )

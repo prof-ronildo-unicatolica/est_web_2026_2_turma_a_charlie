@@ -181,3 +181,43 @@ def test_criar_reserva_com_late_checkout_aplica_taxa(
 
     reserva = db_session.query(Reserva).one()
     assert reserva.late_checkout is True
+
+
+def test_criar_reserva_nao_reembolsavel_aplica_desconto(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "nao_reembolsavel": True,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    # Duas diárias: R$ 300
+    # Desconto de 10%: R$ 30
+    # Total esperado: R$ 270
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("270.00")
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.nao_reembolsavel is True
