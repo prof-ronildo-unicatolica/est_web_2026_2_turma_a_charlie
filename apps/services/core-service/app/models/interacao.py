@@ -102,6 +102,13 @@ class Reserva(Base):
         default=list,
     )
 
+    servicos_contratados: Mapped[list[dict[str, int | str]]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+
     valor_total: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,

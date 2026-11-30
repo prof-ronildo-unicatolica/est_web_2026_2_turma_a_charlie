@@ -265,6 +265,34 @@ def test_criar_reserva_com_servicos_adicionais(
         str(response.json()["valor_total"])
     ) == Decimal("350.00")
 
+    esperado = [
+        {
+            "id": servico.id,
+            "nome": "Cafe da manha",
+            "preco": "50.00",
+        }
+    ]
+
+    assert response.json()["servicos_contratados"] == esperado
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.servicos_contratados == esperado
+
+    servico.preco = Decimal("80.00")
+    db_session.commit()
+    db_session.expire_all()
+
+    assert reserva.servicos_contratados == esperado
+    assert reserva.valor_total == Decimal("350.00")
+
+    consulta = client.get(
+        "/api/v1/reservas/minhas",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert consulta.status_code == 200
+    assert consulta.json()[0]["servicos_contratados"] == esperado
+
 
 def test_criar_reserva_com_servico_inexistente(
     client, db_session, monkeypatch

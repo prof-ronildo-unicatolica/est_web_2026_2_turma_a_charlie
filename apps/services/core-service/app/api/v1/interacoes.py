@@ -32,6 +32,12 @@ class ReservaCreate(BaseModel):
     servicos_adicionais_ids: list[int] = Field(default_factory=list)
 
 
+class ServicoContratadoPublic(BaseModel):
+    id: int
+    nome: str
+    preco: str
+
+
 class ReservaPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -43,6 +49,9 @@ class ReservaPublic(BaseModel):
     criancas: int
     status: str
     valor_total: float
+    servicos_contratados: list[ServicoContratadoPublic] = Field(
+        default_factory=list
+    )
 
 
 class AvaliacaoCreate(BaseModel):
@@ -112,6 +121,7 @@ async def criar_reserva(
             detail="Existem serviços adicionais duplicados.",
         )
 
+    servicos = []
     precos_servicos = []
 
     if ids_servicos:
@@ -149,6 +159,14 @@ async def criar_reserva(
         early_checkin=payload.early_checkin,
         late_checkout=payload.late_checkout,
         nao_reembolsavel=payload.nao_reembolsavel,
+        servicos_contratados=[
+            {
+                "id": servico.id,
+                "nome": servico.nome,
+                "preco": format(servico.preco, ".2f"),
+            }
+            for servico in servicos
+        ],
         status="pendente",
         valor_total=float(total),
     )
