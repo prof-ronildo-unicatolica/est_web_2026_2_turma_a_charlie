@@ -11,6 +11,7 @@ from app.api.deps import get_current_admin, get_current_user
 from app.core.database import get_db
 from app.models.hotel import Hotel, Quarto
 from app.models.interacao import Avaliacao, Favorito, Reserva
+from app.models.servico_adicional import ServicoAdicional
 from app.models.tarifa_temporada import TarifaTemporada
 from app.models.usuario import Usuario
 from app.services.audit_service import registrar_evento
@@ -28,6 +29,7 @@ class ReservaCreate(BaseModel):
     early_checkin: bool = False
     late_checkout: bool = False
     nao_reembolsavel: bool = False
+    servicos_adicionais_ids: list[int] = Field(default_factory=list)
 
 
 class ReservaPublic(BaseModel):
@@ -102,12 +104,38 @@ async def criar_reserva(
         TarifaTemporada.data_fim >= payload.data_checkout,
     ).first()
     percentual_temporada = temporada.percentual if temporada else Decimal('0.00')
+    ids_servicos = payload.servicos_adicionais_ids
+
+    if len(ids_servicos) != len(set(ids_servicos)):
+        raise HTTPException(
+            status_code=422,
+            detail="Existem serviços adicionais duplicados.",
+        )
+
+    precos_servicos = []
+
+    if ids_servicos:
+        servicos = db.query(ServicoAdicional).filter(
+            ServicoAdicional.id.in_(ids_servicos)
+        ).all()
+
+        if len(servicos) != len(ids_servicos):
+            raise HTTPException(
+                status_code=422,
+                detail="Um ou mais serviços adicionais não existem.",
+            )
+
+        precos_servicos = [
+            Decimal(str(servico.preco))
+            for servico in servicos
+        ]
     total = calcular_total(
         preco_diaria=Decimal(str(quarto.preco_diaria)),
         quantidade_diarias=noites,
         percentual_temporada=percentual_temporada,
         early_checkin=payload.early_checkin,
         late_checkout=payload.late_checkout,
+        precos_servicos=precos_servicos,
         nao_reembolsavel=payload.nao_reembolsavel,
     )
     reserva = Reserva(
