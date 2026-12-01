@@ -1,3 +1,4 @@
+
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +16,13 @@ class HotelCreateSchema(BaseModel):
     comodidade_ids: list[int] = Field(default_factory=list)
 
 
+class HotelUpdateSchema(BaseModel):
+    nome: str | None = Field(default=None, min_length=1, max_length=100)
+    cidade_id: uuid.UUID | None = None
+    categoria_estrelas: int | None = Field(default=None, ge=1, le=5)
+    comodidade_ids: list[int] | None = None
+
+
 class HotelResponseSchema(BaseModel):
     """Dados devolvidos pela API."""
 
@@ -22,6 +30,7 @@ class HotelResponseSchema(BaseModel):
 
     id: uuid.UUID
     nome: str
+    cidade_id: uuid.UUID
     categoria_estrelas: int
     cidade: CidadePublic
-    comodidades: list[ComodidadePublic] = []
+    comodidades: list[ComodidadePublic]
