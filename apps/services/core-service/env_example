@@ -1,13 +1,14 @@
 PROJECT_NAME="Sistema de Reservas - Core Service"
 API_V1_STR="/api/v1"
 
-# PostgreSQL Config
+# PostgreSQL (use senha forte fora do ambiente local)
 POSTGRES_SERVER=localhost
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+POSTGRES_PASSWORD=altere-esta-senha
 POSTGRES_DB=hotel_db_dev
 POSTGRES_PORT=5432
 
-# MongoDB Config
-MONGODB_URL=mongodb://admin:admin123@localhost:27017
+# MongoDB
+MONGODB_URL=mongodb://admin:SENHA_FORTE@localhost:27017/?authSource=admin
 MONGODB_DB=hotel_mongo_dev
+

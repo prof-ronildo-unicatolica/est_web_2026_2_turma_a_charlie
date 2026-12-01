@@ -6,6 +6,15 @@ from alembic import context
 
 # Importar modelos e configurações
 from app.core.config import settings
+from app.models import (
+    comodidade,  # noqa: F401
+    hotel,  # noqa: F401
+    interacao,  # noqa: F401
+    servico_adicional,  # noqa: F401
+    tarifa_temporada,  # noqa: F401
+    usuario,  # noqa: F401
+    reserva,  # noqa: F401
+)
 from app.models.tutorial import Base
 from app.models import hotel  # noqa: F401
 
@@ -21,7 +30,6 @@ config.set_main_option("sqlalchemy.url", settings.SQLALCHEMY_DATABASE_URI)
 
 # Objeto Metadata para geração automática de migrações
 target_metadata = Base.metadata
-
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
