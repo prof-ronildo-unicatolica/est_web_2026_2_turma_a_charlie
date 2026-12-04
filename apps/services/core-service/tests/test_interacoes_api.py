@@ -2,8 +2,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
+import pytest
+
 from app.models.hotel import Cidade, Hotel, Quarto
 from app.models.interacao import Reserva
+from app.models.servico_adicional import ServicoAdicional
+from app.models.tarifa_temporada import TarifaTemporada
 from app.models.usuario import Usuario
 
 
@@ -47,6 +51,7 @@ def test_criar_reserva_e_impedir_conflito(client, db_session, monkeypatch):
         "data_checkout": checkout.isoformat(),
         "adultos": 2,
         "criancas": 1,
+        "idades_criancas": [3],
     }
 
     primeira = client.post("/api/v1/reservas", json=payload, headers=headers)
@@ -103,3 +108,430 @@ def test_avaliacao_exige_hospedagem_concluida(client, db_session, monkeypatch):
     )
     assert response.status_code == 201
     assert response.json()["nota"] == 5
+
+def test_criar_reserva_com_early_checkin_aplica_taxa(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "early_checkin": True,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    # Duas diárias de R$ 150 = R$ 300
+    # Early check-in: adicional de 30% = R$ 90
+    # Total esperado = R$ 390
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("390.00")
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.early_checkin is True
+
+def test_criar_reserva_com_late_checkout_aplica_taxa(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "late_checkout": True,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    # Duas diárias: R$ 300
+    # Late checkout (30%): R$ 90
+    # Total esperado: R$ 390
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("390.00")
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.late_checkout is True
+
+
+def test_criar_reserva_nao_reembolsavel_aplica_desconto(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "nao_reembolsavel": True,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    # Duas diárias: R$ 300
+    # Desconto de 10%: R$ 30
+    # Total esperado: R$ 270
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("270.00")
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.nao_reembolsavel is True
+
+
+def test_criar_reserva_com_servicos_adicionais(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    servico = ServicoAdicional(
+        nome="Cafe da manha",
+        preco=Decimal("50.00"),
+    )
+
+    db_session.add(servico)
+    db_session.commit()
+    db_session.refresh(servico)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "servicos_adicionais_ids": [servico.id],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("350.00")
+
+    esperado = [
+        {
+            "id": servico.id,
+            "nome": "Cafe da manha",
+            "preco": "50.00",
+        }
+    ]
+
+    assert response.json()["servicos_contratados"] == esperado
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.servicos_contratados == esperado
+
+    servico.preco = Decimal("80.00")
+    db_session.commit()
+    db_session.expire_all()
+
+    assert reserva.servicos_contratados == esperado
+    assert reserva.valor_total == Decimal("350.00")
+
+    consulta = client.get(
+        "/api/v1/reservas/minhas",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert consulta.status_code == 200
+    assert consulta.json()[0]["servicos_contratados"] == esperado
+
+
+def test_criar_reserva_com_servico_inexistente(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "servicos_adicionais_ids": [999999],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert db_session.query(Reserva).count() == 0
+
+
+def test_criar_reserva_com_servicos_duplicados(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    servico = ServicoAdicional(
+        nome="Cafe da manha",
+        preco=Decimal("50.00"),
+    )
+
+    db_session.add(servico)
+    db_session.commit()
+    db_session.refresh(servico)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 0,
+            "servicos_adicionais_ids": [
+                servico.id,
+                servico.id,
+            ],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert db_session.query(Reserva).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("idade", "esperado"),
+    [
+        (0, "300.00"),
+        (5, "300.00"),
+        (6, "375.00"),
+        (12, "375.00"),
+    ],
+)
+def test_criar_reserva_com_idades_criancas(
+    client, db_session, monkeypatch, idade, esperado
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 1,
+            "idades_criancas": [idade],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal(esperado)
+
+    assert response.json()["idades_criancas"] == [idade]
+
+    reserva = db_session.query(Reserva).one()
+    assert reserva.idades_criancas == [idade]
+
+
+@pytest.mark.parametrize(
+    ("quantidade", "idades"),
+    [
+        (1, []),
+        (0, [8]),
+        (1, [-1]),
+        (1, [13]),
+        (1, [True]),
+        (1, ["8"]),
+        (1, [8.5]),
+        (1, None),
+    ],
+)
+def test_criar_reserva_com_idades_invalidas(
+    client, db_session, monkeypatch, quantidade, idades
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    payload = {
+        "quarto_id": str(quarto.id),
+        "data_checkin": checkin.isoformat(),
+        "data_checkout": checkout.isoformat(),
+        "adultos": 2,
+        "criancas": quantidade,
+    }
+
+    if idades is not None:
+        payload["idades_criancas"] = idades
+
+    response = client.post(
+        "/api/v1/reservas",
+        json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert db_session.query(Reserva).count() == 0
+
+
+def test_criar_reserva_com_precificacao_completa(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.v1.interacoes.registrar_evento",
+        AsyncMock(),
+    )
+
+    _, quarto = criar_hotel_com_quarto(db_session)
+    token = token_cliente(client)
+
+    checkin = date.today() + timedelta(days=10)
+    checkout = checkin + timedelta(days=2)
+
+    temporada = TarifaTemporada(
+        nome="Alta temporada",
+        data_inicio=checkin,
+        data_fim=checkout,
+        percentual=Decimal("20.00"),
+    )
+
+    servico = ServicoAdicional(
+        nome="Cafe da manha",
+        preco=Decimal("50.00"),
+    )
+
+    db_session.add_all([temporada, servico])
+    db_session.commit()
+    db_session.refresh(servico)
+
+    response = client.post(
+        "/api/v1/reservas",
+        json={
+            "quarto_id": str(quarto.id),
+            "data_checkin": checkin.isoformat(),
+            "data_checkout": checkout.isoformat(),
+            "adultos": 2,
+            "criancas": 1,
+            "idades_criancas": [8],
+            "early_checkin": True,
+            "late_checkout": True,
+            "nao_reembolsavel": True,
+            "servicos_adicionais_ids": [servico.id],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201
+
+    assert Decimal(
+        str(response.json()["valor_total"])
+    ) == Decimal("671.40")
+
+    reserva = db_session.query(Reserva).one()
+
+    assert reserva.valor_total == Decimal("671.40")
+    assert reserva.early_checkin is True
+    assert reserva.late_checkout is True
+    assert reserva.nao_reembolsavel is True
+    assert reserva.idades_criancas == [8]
+
+    assert reserva.servicos_contratados == [
+        {
+            "id": servico.id,
+            "nome": "Cafe da manha",
+            "preco": "50.00",
+        }
+    ]

@@ -1,6 +1,7 @@
+
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CidadeBase(BaseModel):
@@ -18,4 +19,4 @@ class CidadeUpdate(BaseModel):
 
 
 class CidadePublic(CidadeBase):
-    id: uuid.UUID
+

@@ -1,6 +1,10 @@
+
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.cidade import CidadePublic
+from app.schemas.comodidade import ComodidadePublic
 
 
 class HotelCreateSchema(BaseModel):
@@ -26,3 +30,7 @@ class HotelResponseSchema(BaseModel):
 
     id: uuid.UUID
     nome: str
+    cidade_id: uuid.UUID
+    categoria_estrelas: int
+    cidade: CidadePublic
+    comodidades: list[ComodidadePublic]
