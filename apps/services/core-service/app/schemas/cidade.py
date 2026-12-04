@@ -1,4 +1,3 @@
-
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,4 +18,8 @@ class CidadeUpdate(BaseModel):
 
 
 class CidadePublic(CidadeBase):
+    """Dados públicos de uma cidade retornados pela API."""
 
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
