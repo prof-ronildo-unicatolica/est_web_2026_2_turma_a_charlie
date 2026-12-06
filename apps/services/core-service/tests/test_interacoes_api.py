@@ -130,3 +130,18 @@ def test_usuario_nao_pode_avaliar_hotel_duas_vezes(client, db_session, monkeypat
     )
     assert response.status_code == 409
     assert db_session.query(Avaliacao).filter_by(usuario_id=usuario.id, hotel_id=hotel.id).count() == 1
+
+
+
+@pytest.mark.parametrize("nota", [0, 6])
+def test_avaliacao_rejeita_nota_fora_do_intervalo(client, db_session, monkeypatch, nota):
+    monkeypatch.setattr('app.api.v1.interacoes.registrar_evento', AsyncMock())
+    hotel, _ = criar_hotel_com_quarto(db_session)
+    headers = {"Authorization": f"Bearer {token_cliente(client)}"}
+    response = client.post(
+        "/api/v1/avaliacoes",
+        json={"hotel_id": str(hotel.id), "nota": nota, "comentario": "Teste de validação."},
+        headers=headers,
+    )
+    assert response.status_code == 422
+    assert db_session.query(Avaliacao).count() == 0
