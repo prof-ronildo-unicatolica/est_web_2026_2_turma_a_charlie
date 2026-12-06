@@ -2,6 +2,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
+import pytest
+
 from app.models.hotel import Cidade, Hotel, Quarto
 from app.models.interacao import Avaliacao, Reserva
 from app.models.usuario import Usuario
