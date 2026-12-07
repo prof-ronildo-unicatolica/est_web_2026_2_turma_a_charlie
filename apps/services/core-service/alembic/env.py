@@ -16,6 +16,7 @@ from app.models import (
     reserva,  # noqa: F401
 )
 from app.models.tutorial import Base
+from app.models import hotel  # noqa: F401
 
 # Objeto de configuração do Alembic
 config = context.config
